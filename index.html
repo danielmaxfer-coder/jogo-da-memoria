@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jogo de Cartas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      background: #111318;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 20px;
+    }
+
+    .btn-acao {
+      appearance: none;
+      border: none;
+      border-radius: 16px;
+      padding: 18px 36px;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #111318;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
+    }
+
+    .btn-acao:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn-acao:active {
+      transform: translateY(0) scale(0.98);
+    }
+
+    .tabuleiro {
+      display: none;
+      grid-template-columns: repeat(4, minmax(72px, 128px));
+      gap: 14px;
+      width: 100%;
+      max-width: 560px;
+      justify-content: center;
+    }
+
+    .tabuleiro.ativo {
+      display: grid;
+    }
+
+    .slot-carta {
+      aspect-ratio: 3 / 4;
+      perspective: 900px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    .slot-carta.removida {
+      opacity: 0;
+      transform: scale(0.82);
+      pointer-events: none;
+    }
+
+    .carta {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      cursor: pointer;
+      border-radius: 18px;
+      border: none;
+      padding: 0;
+      background: transparent;
+    }
+
+    .carta.virada {
+      transform: rotateY(180deg);
+    }
+
+    .face {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+    }
+
+    .face-verso {
+      background: linear-gradient(145deg, #272c38 0%, #191c24 100%);
+      border: 2px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .face-frente {
+      transform: rotateY(180deg);
+      background: var(--gradiente-carta);
+      border: 2px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .tela-final {
+      display: none;
+    }
+
+    .tela-final.ativo {
+      display: block;
+    }
+
+    @media (max-width: 460px) {
+      .tabuleiro {
+        grid-template-columns: repeat(3, minmax(76px, 1fr));
+        gap: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <button id="btnComecar" class="btn-acao" type="button">Começar</button>
+
+  <main id="tabuleiro" class="tabuleiro" aria-label="Tabuleiro de cartas"></main>
+
+  <div id="telaFinal" class="tela-final">
+    <button id="btnRecomecar" class="btn-acao" type="button">Recomeçar</button>
+  </div>
+
+  <script>
+    const PARES_GRADIENTE = [
+      "linear-gradient(135deg, #2563eb 0%, #1d4ed8 76%, #facc15 76%, #eab308 100%)",
+      "linear-gradient(135deg, #e11d48 0%, #be123c 76%, #67e8f9 76%, #22d3ee 100%)",
+      "linear-gradient(135deg, #16a34a 0%, #15803d 76%, #fda4af 76%, #fb7185 100%)",
+      "linear-gradient(135deg, #7c3aed 0%, #6d28d9 76%, #4ade80 76%, #22c55e 100%)",
+      "linear-gradient(135deg, #ea580c 0%, #c2410c 76%, #c084fc 76%, #a855f7 100%)",
+      "linear-gradient(135deg, #0d9488 0%, #0f766e 76%, #fdba74 76%, #fb923c 100%)"
+    ];
+
+    const btnComecar = document.getElementById("btnComecar");
+    const tabuleiro = document.getElementById("tabuleiro");
+    const telaFinal = document.getElementById("telaFinal");
+    const btnRecomecar = document.getElementById("btnRecomecar");
+
+    let cartasSelecionadas = [];
+    let bloqueado = false;
+    let paresRestantes = PARES_GRADIENTE.length;
+    let timerPrevia = null;
+    let timerPar = null;
+
+    function limparTimers() {
+      if (timerPrevia) clearTimeout(timerPrevia);
+      if (timerPar) clearTimeout(timerPar);
+      timerPrevia = null;
+      timerPar = null;
+    }
+
+    function embaralhar(lista) {
+      const copia = [...lista];
+      for (let i = copia.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copia[i], copia[j]] = [copia[j], copia[i]];
+      }
+      return copia;
+    }
+
+    function criarCartaElemento(parId, gradiente) {
+      const slot = document.createElement("div");
+      slot.className = "slot-carta";
+
+      const carta = document.createElement("button");
+      carta.type = "button";
+      carta.className = "carta virada";
+      carta.dataset.parId = parId;
+      carta.style.setProperty("--gradiente-carta", gradiente);
+
+      const frente = document.createElement("span");
+      frente.className = "face face-frente";
+
+      const verso = document.createElement("span");
+      verso.className = "face face-verso";
+
+      carta.append(frente, verso);
+      carta.addEventListener("click", () => aoClicarCarta(carta, slot));
+
+      slot.appendChild(carta);
+      return slot;
+    }
+
+    function aoClicarCarta(carta, slot) {
+      if (bloqueado) return;
+      if (carta.classList.contains("virada")) return;
+      if (slot.classList.contains("removida")) return;
+
+      carta.classList.add("virada");
+      cartasSelecionadas.push({ carta, slot });
+
+      if (cartasSelecionadas.length < 2) return;
+
+      bloqueado = true;
+      const [primeira, segunda] = cartasSelecionadas;
+      const saoIguais = primeira.carta.dataset.parId === segunda.carta.dataset.parId;
+
+      timerPar = setTimeout(() => {
+        if (saoIguais) {
+          primeira.slot.classList.add("removida");
+          segunda.slot.classList.add("removida");
+          paresRestantes -= 1;
+
+          if (paresRestantes === 0) {
+            setTimeout(() => {
+              tabuleiro.classList.remove("ativo");
+              telaFinal.classList.add("ativo");
+            }, 380);
+          }
+        } else {
+          primeira.carta.classList.remove("virada");
+          segunda.carta.classList.remove("virada");
+        }
+
+        cartasSelecionadas = [];
+        bloqueado = false;
+      }, saoIguais ? 320 : 750);
+    }
+
+    function iniciarPartida() {
+      limparTimers();
+      cartasSelecionadas = [];
+      bloqueado = true;
+      paresRestantes = PARES_GRADIENTE.length;
+
+      const deck = embaralhar(
+        PARES_GRADIENTE.flatMap((gradiente, index) => [
+          { parId: String(index), gradiente },
+          { parId: String(index), gradiente }
+        ])
+      );
+
+      tabuleiro.innerHTML = "";
+      deck.forEach((item) => {
+        tabuleiro.appendChild(criarCartaElemento(item.parId, item.gradiente));
+      });
+
+      btnComecar.style.display = "none";
+      telaFinal.classList.remove("ativo");
+      tabuleiro.classList.add("ativo");
+
+      timerPrevia = setTimeout(() => {
+        tabuleiro.querySelectorAll(".carta").forEach((carta) => {
+          carta.classList.remove("virada");
+        });
+        bloqueado = false;
+      }, 3000);
+    }
+
+    btnComecar.addEventListener("click", iniciarPartida);
+    btnRecomecar.addEventListener("click", iniciarPartida);
+  </script>
+</body>
+</html>
